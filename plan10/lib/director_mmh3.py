@@ -292,13 +292,19 @@ class SmartVideoPromptBuilder:
                         
                 elif cmd == 'summary':
                     self.set_summary(parts[1] if len(parts) > 1 else "")
-                        
+
                 elif cmd == 'audio':
-                    label = parts[1]
+                    # parts[0] = "audio"
+                    label = parts[1].strip()
                     path_field = parts[2].strip()
-                    target = parts[3] if len(parts) > 3 else ""
-                    extra = parts[4] if len(parts) > 4 else ""
-                    voice_prompt = parts[5] if len(parts) > 5 else "female"
+                    
+                    # parts[3] = "char2"
+                    target = parts[3].strip() if len(parts) > 3 else ""
+                    
+                    # parts[4] = "female,young adult,moderate pitch"
+                    voice_prompt = parts[4].strip() if len(parts) > 4 else "female"
+                    
+                    # (You can safely remove 'extra' since parts[4] is now correctly assigned to voice_prompt)
                     
                     # Assign a valid default path if '-' is used
                     if not path_field or path_field == '-':
@@ -321,12 +327,12 @@ class SmartVideoPromptBuilder:
                         if 'audio' in generators:
                             print(f"Generating voice {label} at {resolved_path}...")
                             os.makedirs(os.path.dirname(resolved_path), exist_ok=True)
-                            generators['audio'](voice_prompt, resolved_path, long=True)
+                            generators['audio'](voice_prompt, resolved_path, long=False)
                         else:
                             print(f"[Warning] Audio file not found: {path_field}. Skipping.")
                             continue
                     
-                    self.add_audio_reference(resolved_path, label, target, extra)
+                    self.add_audio_reference(resolved_path, label, target, voice_prompt)
                     
                 elif not low_vram and cmd == 'portrait':
                     label = parts[1]

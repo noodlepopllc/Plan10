@@ -443,15 +443,15 @@ class ImageEditQwen21(object):
             image = self.pipe(
                 prompt=prompt,
                 seed=seed,
-                height=height,
-                width=width,
+                height=int(height),
+                width=int(width),
                 sigmas=sigmas,
                 edit_image=edit_images,
             )
         else:
             image = self.pipe(
                 prompt, edit_image=edit_images, seed=seed,
-                height=height, width=width
+                height=iint(height), width=int(width)
             )
         image.save(output)
         os.utime(output, None) 

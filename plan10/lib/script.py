@@ -27,6 +27,12 @@ STORY FILE
 Narrative events generated from the seed.
 MERGE PROCEDURE (MANDATORY)
 
+INCREMENTAL MODE (CRITICAL FOR SEQUENTIAL SCENES):
+If the SEED FILE contains an existing world model (JSON or text), you are in INCREMENTAL MODE.
+1. PRESERVE ALL EXISTING ASSETS: You MUST include every character, location, and zone from the SEED FILE exactly as defined. Do not alter their descriptions.
+2. EXTRACT ONLY NEW ASSETS: Read the STORY FILE and extract ONLY characters and locations that are NOT already in the SEED FILE.
+3. MERGE: Combine the preserved SEED assets with the newly extracted STORY assets into the final output.
+
 If the STORY omits body‑covering details, you MUST preserve the full‑body covering defined in the SEED. STORY omissions do not imply absence.
 
 You MUST follow this exact merge procedure:
@@ -74,12 +80,16 @@ For each character, provide a bulleted list:
 ❌ FORBIDDEN: Backstory, lore, emotional analysis, story events, internal thoughts.
 ✅ REQUIRED: Specific visual details that distinguish this character from others.
 SECTION 3 — LOCATIONS
-For each distinct location in the story, provide:
+For each distinct location EXPLICITLY PRESENT in the story, provide:
 [Location Name]
+2–3 sentences describing what this location is, what it's used for, and its sensory elements.
+MUST include time-period-appropriate environmental context.
+❌ FORBIDDEN: Interior sub-zones, specific props, architectural specifics beyond broad strokes, story events.
 
-    2–3 sentences describing what this location is, what it's used for, and its sensory elements.
-    MUST include time-period-appropriate environmental context.
-    ❌ FORBIDDEN: Interior sub-zones, specific props, architectural specifics beyond broad strokes, story events.
+STRICT MINIMALISM RULE (CRITICAL):
+ONLY extract locations that characters physically occupy in the STORY FILE. 
+Do NOT invent adjacent rooms, exterior views, or hypothetical locations (e.g., if the story is in a tavern, do not invent a kitchen or back alley unless explicitly mentioned). 
+If the story only uses 1 location, output exactly 1 location. Do not pad the output.
 
 SECTION 4 — STAGING ZONES
 For each location identified in Section 3, list 2–4 schematic, filmable zones within that location.
@@ -105,6 +115,12 @@ Your job is to take the schematic PASS 0A output and expand it into a strict, de
 INPUT EXPECTATION
 You will receive the PASS 0A Markdown output. You MUST use ONLY the information provided in that input.
 CORE RULES
+
+INCREMENTAL MODE (CRITICAL FOR SEQUENTIAL SCENES):
+If the PASS 0A input contains existing characters or locations, you MUST preserve them exactly in the JSON output.
+1. Copy all existing biographies and locations/zones from the input into the JSON.
+2. Add any NEW characters or locations introduced in the input.
+3. Do not drop, rename, or alter existing assets. The JSON must be a complete, merged superset.
 
     NO HALLUCINATION: Do not invent new characters, objects, furniture, rooms, or technology. If it is not in PASS 0A, it does not exist.
     FILMABLE & PHYSICAL: All descriptions must be physical, deterministic, and renderable by a video model. No abstract emotions, no cinematic camera language (e.g., no "dramatic lighting", use "light originates from north window").
@@ -305,6 +321,8 @@ Output only the valid JSON object.
 # PROMPT 1: ANALYZER (Semantic Extraction)
 # ═══════════════════════════════════════════════════════════════
 ANALYZER_PROMPT = """Extract structured data from this story beat.
+A "beat" contains a continuous sequence of dialogue and actions in the same location.
+You MUST extract ALL sequential dialogue and actions from the CURRENT BEAT into the "characters" array, maintaining the exact chronological order.
 
 WORLD CONTEXT:
 {world_text}
@@ -317,48 +335,45 @@ CURRENT BEAT (raw story text):
 
 OUTPUT FORMAT (JSON ONLY):
 {{
-  "zone": "Exact zone name from WORLD CONTEXT",
-  "summary": "One-sentence visual description of the moment.",
-  "characters": [
-    {{
-      "name": "CHARACTER NAME",
-      "physical_state": "Current physical position. MUST inherit from PREVIOUS CONTEXT unless beat explicitly describes a change.",
-      "delivery": "ONE WORD describing emotional demeanor (e.g., fearful, wary, tense, focused, alert, desperate). NEVER use 'silent'. If no dialog, infer from action/summary context.",
-      "dialog": "spoken words in quotes, or null if completely silent",
-      "action": "physical action description, or null"
-    }}
-  ]
+ "zone": "Exact zone name from WORLD CONTEXT",
+ "summary": "One-sentence visual description of the entire sequence of events in this beat.",
+ "characters": [
+  {{
+   "name": "CHARACTER NAME",
+   "physical_state": "Current physical position. MUST inherit from PREVIOUS CONTEXT unless beat explicitly describes a change.",
+   "delivery": "ONE WORD describing emotional demeanor (e.g., fearful, wary, tense, focused, alert, desperate). NEVER use 'silent'.",
+   "dialog": "spoken words in quotes, or null if completely silent",
+   "action": "physical action description, or null"
+  }}
+ ]
 }}
-
 DELIVERY RULES (CRITICAL):
-1. If dialog exists, infer delivery from tone (e.g., "hoarse", "dangerous", "urgent").
-2. If dialog is null, you MUST still provide a delivery value based on the character's emotional state inferred from the summary or action text.
-3. NEVER output "silent" as a delivery. Instead, use descriptive emotional states: fearful, wary, tense, focused, alert, desperate, watchful, etc.
-4. Examples:
-   - Character has no dialog but summary says "fear in her eyes" → delivery: "fearful"
-   - Character has no dialog but is "gripping a blade" → delivery: "tense" or "dangerous"
-   - Character has no dialog but is "peering through the tear" → delivery: "watchful" or "alert"
+If dialog exists, infer delivery from tone.
+If dialog is null, you MUST still provide a delivery value based on the character's emotional state.
+NEVER output "silent" as a delivery.
 
 PHYSICAL STATE CONTINUITY RULES (CRITICAL):
-1. Check PREVIOUS CONTEXT for each character's last known physical_state.
-2. If the CURRENT BEAT explicitly describes a state change (e.g., "stands up", "kneels down", "crouches"), output the NEW state.
-3. If the CURRENT BEAT does NOT describe a state change, you MUST INHERIT the previous physical_state from PREVIOUS CONTEXT.
-4. NEVER output null for physical_state. If this is the character's first appearance, infer their initial state from the beat text (default to "standing" if unclear).
+Check PREVIOUS CONTEXT for each character's last known physical_state.
+If the CURRENT BEAT explicitly describes a state change, output the NEW state.
+If the CURRENT BEAT does NOT describe a state change, you MUST INHERIT the previous physical_state.
+NEVER output null for physical_state.
 
 OTHER RULES:
-1. Use PREVIOUS CONTEXT to maintain continuity across beats.
-2. If the beat does not explicitly change zone, inherit the previous zone.
-3. DIALOG: Extract ONLY text inside quotes. If a character makes vocal sounds but no exact quote exists, output a generic vocalization like "[mumbles]" or "[sighs]". Only use null if completely silent.
-4. ACTION: Extract physical actions. If dialog is null, the action MUST NOT contain verbs of speech. Rewrite to be strictly physical (e.g., "gestures animatedly", "mouth moves silently").
-5. CHARACTERS: Include ALL characters present in the beat, even if silent.
-6. Output ONLY raw JSON.
+- Extract EVERY line of dialogue and action in the beat. Do not skip or combine them.
+- Maintain the exact chronological order of who speaks/acts.
+- If a character speaks multiple times in the beat, include them multiple times in the array in the order they speak.
+- Use PREVIOUS CONTEXT to maintain continuity across beats.
+- DIALOG: Extract ONLY text inside quotes. If a character makes vocal sounds but no exact quote exists, output a generic vocalization like "[mumbles]". Only use null if completely silent.
+- ACTION: Extract physical actions. If dialog is null, the action MUST NOT contain verbs of speech.
+Output ONLY raw JSON.
 """
 
 
 # ═══════════════════════════════════════════════════════════════
 # PROMPT 2: FORMATTER (Strict Templating)
 # ═══════════════════════════════════════════════════════════════
-FORMATTER_PROMPT = """Format this beat as a script line using BEAT DATA.
+FORMATTER_PROMPT = """Format this beat as a script sequence using BEAT DATA.
+The BEAT DATA contains a single zone, a single summary, and a chronological array of character actions/dialogue.
 
 BEAT DATA:
 {beat_data_json}
@@ -367,17 +382,24 @@ OUTPUT FORMAT:
 [ZONE: <zone>]
 >> <summary>
 
-<CHARACTER> (<delivery>) [STATE: <physical_state>]
-"<dialog>"
-<action>
+<CHARACTER_1> (<delivery_1>) [STATE: <physical_state_1>]
+"<dialog_1>"
+<action_1>
+
+<CHARACTER_2> (<delivery_2>) [STATE: <physical_state_2>]
+"<dialog_2>"
+<action_2>
 
 STRICT FORMATTING RULES:
-1. CHARACTER: MUST be the EXACT full name from BEAT DATA, in ALL CAPS.
-2. DELIVERY: If present and not null, wrap in parentheses: (delivery). If null, omit parentheses.
-3. STATE: ALWAYS include [STATE: <physical_state>]. This is a continuity marker. NEVER omit it.
-4. DIALOG: If present and not null, wrap in double QUOTES on its own line. If null, omit this line.
-5. ACTION: If present and not null, output on its own line. If null, omit this line.
-6. Output ONLY the formatted text. No markdown, no explanations.
+- Output the [ZONE: ...] and >> summary lines EXACTLY ONCE at the very top.
+- Then, output each character's block sequentially, separated by a single blank line.
+- CHARACTER: MUST be the EXACT full name from BEAT DATA, in ALL CAPS.
+- DELIVERY: If present and not null, wrap in parentheses: (delivery). If null, omit parentheses.
+- STATE: ALWAYS include [STATE: <physical_state>].
+- DIALOG: If present and not null, wrap in double QUOTES on its own line. If null, omit this line.
+- ACTION: If present and not null, output on its own line. If null, omit this line.
+- Do NOT repeat the zone or summary for subsequent characters.
+Output ONLY the formatted text. No markdown, no explanations.
 """
 
 def build_history_context(state, max_beats=5):
@@ -540,8 +562,7 @@ def safe_json_load(text):
     return None
 
 def split_into_beats(story_text, story_path):
-    """Split story into beats, handling both paragraph and line-by-line formats."""
-
+    """Split story into logical beats (grouping dialogue/actions), handling both prose and script formats."""
     cold_open = ''
     
     # Remove everything before and including COLD OPEN END
@@ -551,31 +572,51 @@ def split_into_beats(story_text, story_path):
         cold_open_path = Path(story_path).parent / (str(Path(story_path).stem).replace('scene', 'cold_open') + '.txt')
         cold_open_path.write_text(cold_open, encoding='utf-8')
         print(f"Saved cold open to {cold_open_path}")
-
-        # Remove continuity log and everything after it
+        
+    # Remove continuity log and everything after it
     if 'CONTINUITY LOG FOR NEXT SCENE:' in story_text:
         story_text = story_text.split('CONTINUITY LOG FOR NEXT SCENE:')[0]
-    
+        
     # Remove star markers
     story_text = re.sub(r'\*+', '', story_text)
     
-    # Try paragraph breaks
-    paragraphs = [b.strip() for b in re.split(r'\n\s*\n', story_text) if b.strip()]
+    # Strip leading numbers like "1. " or "1) " from lines
+    lines = story_text.split('\n')
+    lines = [re.sub(r'^\d+[\.\)]\s*', '', l) for l in lines]
+    story_text = '\n'.join(lines)
+
+    # Split by explicit scene breaks first
+    scene_break_pattern = r'(\n\s*[\*\-]{3,}\s*\n|\n\s*CUT TO:.*\n|\n\s*EXT\..*\n|\n\s*INT\..*\n)'
+    parts = re.split(scene_break_pattern, story_text)
     
-    # Count total non-empty lines
-    total_lines = len([l for l in story_text.split('\n') if l.strip()])
+    beats = []
+    current_chunk = ""
+    MAX_CHUNK_SIZE = 1500  # Target size for a logical beat (groups multiple lines of dialogue)
     
-    # Check if any single paragraph contains many lines (line-by-line block)
-    has_line_block = any(len(p.split('\n')) > 5 for p in paragraphs)
-    
-    if len(paragraphs) <= 5 and total_lines > 10 and has_line_block:
-        # Fall back to single-line beats
-        beats = [l.strip() for l in story_text.split('\n') if l.strip()]
-        # Strip leading numbers like "1. " or "1) "
-        beats = [re.sub(r'^\d+[\.\)]\s*', '', b) for b in beats]
-        return beats
-    
-    return paragraphs
+    for part in parts:
+        # If this part is a scene break marker, flush the current chunk
+        if re.match(r'^\s*([\*\-]{3,}|CUT TO:|EXT\.|INT\.)', part):
+            if current_chunk.strip():
+                beats.append(current_chunk.strip())
+                current_chunk = ""
+            continue
+            
+        # Otherwise, it's story text. Split into blocks (paragraphs or grouped lines)
+        blocks = [b.strip() for b in re.split(r'\n\s*\n', part) if b.strip()]
+        
+        for block in blocks:
+            # If adding this block exceeds the max size, flush the current chunk
+            if len(current_chunk) + len(block) + 2 > MAX_CHUNK_SIZE and current_chunk:
+                beats.append(current_chunk.strip())
+                current_chunk = block
+            else:
+                current_chunk += ("\n\n" + block) if current_chunk else block
+                
+    # Flush any remaining text
+    if current_chunk.strip():
+        beats.append(current_chunk.strip())
+        
+    return beats
 
 def run_prompt(prompt, system, pth):
     if not Path(pth).exists():
@@ -666,25 +707,89 @@ def format_compact_world(world_json):
     
     return "\n".join(lines)
 
+import re
+import json
+
+def _norm(s):
+    """Normalize string for case-insensitive comparison."""
+    return re.sub(r'\s+', ' ', str(s or '')).strip().casefold()
+
+def strip_keys(obj):
+    """Recursively strip whitespace from JSON keys ('setting ' -> 'setting')."""
+    if isinstance(obj, dict):
+        return {k.strip(): strip_keys(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [strip_keys(v) for v in obj]
+    return obj
+
+def merge_registry(old: dict, new: dict):
+    """
+    Merge new registry into old. Old assets preserved byte-for-byte; 
+    only genuinely new assets appended.
+    
+    Returns:
+        merged: dict - the merged registry
+        added: dict - tracks what was added for logging
+    """
+    old, new = strip_keys(old), strip_keys(new)
+    merged = dict(old)  # keep old 'setting' (global lighting lock)
+    added = {'characters': [], 'locations': [], 'zones': []}
+
+    # Merge biographies (characters)
+    bios = list(old.get('biographies', []))
+    bidx = {_norm(b.get('name')) for b in bios}
+    for b in new.get('biographies', []):
+        k = _norm(b.get('name'))
+        if k and k not in bidx:
+            bidx.add(k)
+            bios.append(b)  # append => existing left/right order intact
+            added['characters'].append(b.get('name'))
+    merged['biographies'] = bios
+
+    # Merge locations and zones
+    locs = list(old.get('locations', []))
+    lidx = {_norm(l.get('name')): i for i, l in enumerate(locs)}
+    for loc in new.get('locations', []):
+        k = _norm(loc.get('name'))
+        if not k:
+            continue
+        if k not in lidx:
+            # New location
+            lidx[k] = len(locs)
+            locs.append(loc)
+            added['locations'].append(loc.get('name'))
+        else:
+            # Existing location - merge zones
+            target = locs[lidx[k]]
+            zones = list(target.get('zones', []))
+            zidx = {_norm(z.get('zone_name')) for z in zones}
+            for z in loc.get('zones', []):
+                zk = _norm(z.get('zone_name'))
+                if zk and zk not in zidx:
+                    zidx.add(zk)
+                    zones.append(z)
+                    added['zones'].append(f"{loc.get('name')}/{z.get('zone_name')}")
+            target['zones'] = zones
+    merged['locations'] = locs
+    
+    return merged, added
+
 def main():
     import json
     from plan10.lib.qwen_llm import llm_analyze_media
-    
+
     def my_llm_call(prompt, temperature=0.1, processor=None, model=None):
         result = llm_analyze_media('', prompt=prompt, system=None, max_tokens=8192, temperature=temperature, processor=processor, model=model)
         return result['analysis'] 
 
     import argparse
-
-    # ═══════════════════════════════════════════════════════════════
-    # ARGUMENT PARSING
-    # ═══════════════════════════════════════════════════════════════
     parser = argparse.ArgumentParser(description='Convert story prose to script format')
     parser.add_argument('paths', nargs='+', help='[seed_path] dir_path')
     parser.add_argument('--story', default=None, help='Path to story file (default: <dir_path>/story.txt)')
+    parser.add_argument('--registry', default=None, help='Path to existing registry.json to merge into (skips scratch generation)')
     args = parser.parse_args()
 
-    # Parse positional arguments (backward compatible)
+    # Parse positional arguments
     if len(args.paths) == 1:
         dir_path = args.paths[0]
         seed = None
@@ -696,19 +801,84 @@ def main():
         parser.error("Expected 1 or 2 positional arguments: [seed_path] dir_path")
 
     # Determine story input
-    if args.story:
-        story_input = Path(args.story).read_text(encoding='utf-8')
+    story_input_path = args.story if args.story else f'{dir_path}/story.txt'
+    story_input = Path(story_input_path).read_text(encoding='utf-8')
+
+    # ═══════════════════════════════════════════════════
+    # REGISTRY LOGIC — local-first, global is derived
+    # ═══════════════════════════════════════════════════
+    local_registry_path  = Path(dir_path) / 'registry.json'
+    global_registry_path = Path(args.registry) if args.registry else Path(dir_path).parent / 'global_registry.json' 
+
+    # 1. Determine seed for BIOGRAPHY: global if it exists, else the original seed file
+    if global_registry_path.exists():
+        seed = global_registry_path.read_text(encoding='utf-8')
+        print(f"🔄 INCREMENTAL MODE: seeding from {global_registry_path}")
     else:
-        story_input = Path(f'{dir_path}/story.txt').read_text(encoding='utf-8')
-    
-    PLANNING_DIR = Path(__file__).resolve().parent.parent
-    prompt_path = str(PLANNING_DIR / "prompts")
-    world = run_prompt(f'SEED FILE: \n{seed}\n STORY FILE: \n{story_input}', WORLD, f'{dir_path}/world.txt')
-    biography_text = run_prompt(world, BIOGRAPHY, f'{dir_path}/registry.json')
-    world_text = format_compact_world(json.loads(biography_text))
-    
+        if not seed:
+            parser.error("Seed file is required for the first scene. Provide [seed_path].")
+        print(f"🌍 INITIAL MODE: no global yet, first scene will create it.")
+
+    # 2. WORLD — always regenerated per scene (never cached)
+    world = run_prompt(
+        f'SEED FILE:\n{seed}\nSTORY FILE:\n{story_input}',
+        WORLD,
+        f'{dir_path}/world.txt'
+    )
+
+    # 3. LOCAL REGISTRY — always freshly produced by BIOGRAPHY for this scene
+    local_text = run_prompt(
+        world, BIOGRAPHY,
+        str(local_registry_path)
+    )
+    local_registry = strip_keys(json.loads(local_text))
+    print(f"📄 Local registry written: {local_registry_path}")
+
+    # 4. UPDATE GLOBAL
+    if global_registry_path.exists():
+        # Merge local into global. Global wins on conflicts → existing assets
+        # are preserved even if BIOGRAPHY dropped or re-described them.
+        global_registry = strip_keys(json.loads(
+            global_registry_path.read_text(encoding='utf-8')))
+        merged, added = merge_registry(global_registry, local_registry)
+    else:
+        # First scene: local simply becomes the global.
+        merged = local_registry
+        added = {
+            'characters': [b.get('name') for b in merged.get('biographies', [])],
+            'locations': [l.get('name') for l in merged.get('locations', [])],
+            'zones': []
+        }
+
+    # Atomic write of global, with backup of previous version
+    if global_registry_path.exists():
+        backup = global_registry_path.with_suffix('.json.bak')
+        backup.write_text(
+            global_registry_path.read_text(encoding='utf-8'),
+            encoding='utf-8'
+        )
+    tmp = global_registry_path.with_suffix('.json.tmp')
+    tmp.write_text(
+        json.dumps(merged, indent=2, ensure_ascii=False),
+        encoding='utf-8'
+    )
+    tmp.replace(global_registry_path)
+
+    print(f"📦 Global registry: {global_registry_path}")
+    print(f"   characters: {len(merged.get('biographies', []))}")
+    print(f"   zones: {sum(len(l.get('zones', [])) for l in merged.get('locations', []))}")
+    if added['characters'] or added['locations'] or added['zones']:
+        print(f"   + chars:     {added['characters']}")
+        print(f"   + locations: {added['locations']}")
+        print(f"   + zones:     {added['zones']}")
+
+    # 5. CRITICAL: use LOCAL registry for this scene's world_text, not global.
+    #    This keeps the analyzer constrained to zones actually present in this scene,
+    #    preventing it from picking a zone that belongs to a different scene.
+    world_text = format_compact_world(local_registry)
+
     story_to_script(
-        story_path=args.story if args.story else f'{dir_path}/story.txt',
+        story_path=story_input_path,
         world_text=world_text,
         output_path=f'{dir_path}/script.txt',
         llm_call_func=my_llm_call

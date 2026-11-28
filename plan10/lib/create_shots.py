@@ -16,74 +16,96 @@ def llm(prompt, cooloff=30, processor=None, model=None, temperature=0.4):
     response = llm_analyze_media('', prompt=prompt, max_tokens=16384, temperature=temperature, processor=processor, model=model)['analysis']
     return response.strip()
 
+def director_has_shots(text: str) -> bool:
+    """
+    Check if the director output contains valid shot definitions.
+    Fixed regex to tolerate lines that don't start with a leading whitespace.
+    """
+    return bool(re.search(
+        r'^\s*shot\s+(?:\d+\b|:|\|)',
+        text or '',
+        re.IGNORECASE | re.MULTILINE
+    ))
+
 def parse_director_splits_with_shots(director_shots_text: str, final_shotlist: str, original_summary: str):
     """
     Split the shot planner's output to match the director's PART summaries.
-
-    Fix: the director writes "shot 1" / "shot 2" headers, NOT "shot |" —
-    counting "shot |" in the director text always gave 0, so every
-    multi-part beat yielded empty shots. Also handles case/numbering
-    variations and count mismatches without ever dropping a shot.
+    CRITICAL: Enforces a hard 15-second limit per subbeat, regardless of LLM compliance.
     """
     parts = re.split(r'---\s*PART\s+\d+\s*---', director_shots_text, flags=re.IGNORECASE)
     parts = [p.strip() for p in parts if p.strip()]
-
-    # Planner lines: "shot | ...", case-insensitive, optional "1." numbering
+    
     shot_lines = [ln.strip() for ln in final_shotlist.splitlines()
                   if re.match(r'^\s*(?:\d+\s*[.)]\s*)?shot\s*\|', ln, re.IGNORECASE)]
-
     if not shot_lines:
         print("WARNING: planner output has no 'shot |' lines; passing raw text through.")
         yield (original_summary, final_shotlist.strip())
         return
-
-    if len(parts) <= 1:
-        yield (original_summary, '\n'.join(shot_lines))
-        return
-
-    summaries, counts = [], []
+        
+    summaries = []
+    counts = []
     for part_text in parts:
         m = re.search(r'summary:\s*(.+?)(?=\n\s*shot\b|\n---|$)', part_text, re.IGNORECASE | re.DOTALL)
         summaries.append(m.group(1).strip() if m else original_summary)
-        # Director format: "shot 1", "shot 2:", etc. (also tolerate "shot |")
         counts.append(len(re.findall(r'^\s*shot\s*(?:\d+\b|:|\|)', part_text, re.IGNORECASE | re.MULTILINE)))
-
+        
     n = len(shot_lines)
-    if len(parts) > n:  # more parts than lines: clamp so no part comes out empty
-        parts, summaries, counts = parts[:n], summaries[:n], counts[:n]
-
-    if all(c > 0 for c in counts) and sum(counts) == n:
-        alloc = counts                                   # exact match: trust the director
+    
+    # 1. Determine intended allocation based on Director's markers
+    if len(parts) <= 1:
+        alloc = [n]
+        summaries = [original_summary]
+    elif all(c > 0 for c in counts) and sum(counts) == n:
+        alloc = counts
     elif all(c > 0 for c in counts):
-        # Mismatch: allocate proportionally, at least 1 line per part
         alloc = [max(1, round(n * c / sum(counts))) for c in counts]
         while sum(alloc) > n:
             alloc[alloc.index(max(alloc))] -= 1
         while sum(alloc) < n:
             alloc[max(range(len(alloc)), key=lambda k: counts[k] / alloc[k])] += 1
     else:
-        # Can't count director shots: bucket planner lines by duration (<=15s)
-        def dur(line):
-            m = re.search(r'\d+(?:\.\d+)?', line.rsplit('|', 1)[-1])
-            return max(1, math.ceil(float(m.group()))) if m else 3
-        alloc, idx = [], 0
-        for p in range(len(parts)):
-            parts_left = len(parts) - p - 1
-            take, secs = 0, 0
-            while (idx + take < n and (n - idx - take) > parts_left
-                   and (take == 0 or secs + dur(shot_lines[idx + take]) <= 15)):
-                secs += dur(shot_lines[idx + take])
-                take += 1
-            alloc.append(take)
-            idx += take
-        alloc[-1] += n - idx                             # last part absorbs remainder
-
+        alloc = [n]
+        summaries = [original_summary]
+        
+    # 2. Build initial chunks based on director's intended allocation
+    chunks = []
     idx = 0
     for summary, take in zip(summaries, alloc):
-        yield (summary, '\n'.join(shot_lines[idx:idx + take]))
+        chunks.append((summary, shot_lines[idx:idx + take]))
         idx += take
-    if idx < n:                                          # never drop leftover shots
-        yield (summaries[-1], '\n'.join(shot_lines[idx:]))
+    if idx < n:
+        if chunks:
+            chunks[-1] = (chunks[-1][0], chunks[-1][1] + shot_lines[idx:])
+        else:
+            chunks.append((original_summary, shot_lines[idx:]))
+            
+    # 3. ENFORCE HARD 15-SECOND LIMIT
+    # If the LLM failed to segment (or segmented poorly), this loop guarantees 
+    # no resulting subbeat will exceed 15 seconds.
+    final_chunks = []
+    for summary, lines in chunks:
+        current_chunk = []
+        current_duration = 0
+        for line in lines:
+            # Extract duration from the end of the line (e.g., "| 4")
+            m = re.search(r'\|\s*(\d+(?:\.\d+)?)\s*$', line)
+            dur = math.ceil(float(m.group(1))) if m else 3
+            
+            # If adding this shot exceeds 15s and we already have shots in the chunk,
+            # finalize the current chunk and start a new one.
+            if current_duration + dur > 15 and current_chunk:
+                final_chunks.append((summary, current_chunk))
+                current_chunk = []
+                current_duration = 0
+                
+            current_chunk.append(line)
+            current_duration += dur
+            
+        if current_chunk:
+            final_chunks.append((summary, current_chunk))
+            
+    for summary, lines in final_chunks:
+        yield (summary, '\n'.join(lines))
 
 shot_planner_prompt = '''
 You are the shot planner.
@@ -726,17 +748,17 @@ def h3_ref(bg, refs, prompt, duration=10.0, visual_ids=[], char_names=[], shots=
     # Parse shots to find which characters speak (format: charX [verb] [English] "...")
     speaking_chars = set()
     for line in shots.split('\n'):
-        # Look for [English] marker
         if '[English]' in line:
-            # Find position of [English]
-            idx = line.find('[English]')
-            # Search backwards for char token
-            before_english = line[:idx]
-            # Find the last char* token before [English]
-            for char in sorted(char_labels, key=len, reverse=True):  # longest first to avoid partial matches
-                if char in before_english:
-                    speaking_chars.add(char)
-                    break
+            # Split by [English] to correctly handle multiple dialogues in a single line
+            segments = line.split('[English]')
+            for i in range(len(segments) - 1):
+                text_before = segments[i]
+                # Find all char tokens in the text before the [English] marker
+                # Using regex with word boundaries ensures we don't get partial matches
+                matches = re.findall(r'\b(char\d+)\b', text_before)
+                if matches:
+                    # The last matched char token is the actual speaker
+                    speaking_chars.add(matches[-1])
             
     
     # 4. Characters - CACHED (only generate audio for speakers)
@@ -777,88 +799,69 @@ import unicodedata
 def replace_character_names(script: str, char_names: list[str]) -> str:
     """
     Replace character names with charX tokens, but never
-    inside quoted text.
-
-    Example:
-        Victoria walks over to Samantha.
-        -> char1 walks over to char2.
-
-        Victoria says "Hello Samantha"
-        -> char1 says "Hello Samantha"
+    inside quoted text (double quotes only).
     """
-
     replacements = []
-
     for i, name in enumerate(char_names, 1):
         if name and name.lower() != "unknown":
             replacements.append(
                 (re.compile(rf"\b{re.escape(name)}\b", re.IGNORECASE),
                  f"char{i}")
             )
+            
+    if not replacements:
+        return script
 
     result = []
     buffer = []
-
     quote_char = None
     escape = False
 
     def flush_buffer():
+        if not buffer:
+            return
         text = "".join(buffer)
-
         for pattern, token in replacements:
             text = pattern.sub(token, text)
-
         result.append(text)
         buffer.clear()
 
     for ch in script:
-
         if escape:
             if quote_char:
                 result.append(ch)
             else:
                 buffer.append(ch)
-
             escape = False
             continue
-
+            
         if ch == "\\":
             if quote_char:
                 result.append(ch)
             else:
                 buffer.append(ch)
-
             escape = True
             continue
-
-        #
-        # Enter quoted section
-        #
-        if quote_char is None and ch in ("'", '"'):
+        
+        # CRITICAL FIX: ONLY treat double quotes as dialogue boundaries.
+        # Single quotes (like in AMY's or char1's) will no longer break the parser.
+        if quote_char is None and ch == '"':
             flush_buffer()
-
             quote_char = ch
             result.append(ch)
             continue
-
-        #
-        # Exit quoted section
-        #
+            
         if quote_char == ch:
             quote_char = None
             result.append(ch)
             continue
-
-        #
-        # Characters inside quotes pass through untouched
-        #
+            
         if quote_char:
             result.append(ch)
         else:
             buffer.append(ch)
 
     flush_buffer()
-
     return "".join(result)
 
 
