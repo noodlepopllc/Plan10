@@ -442,7 +442,7 @@ class ImageEditQwen21(object):
             sigmas = [1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568]
             image = self.pipe(
                 prompt=prompt,
-                seed=seed,
+                seed=int(seed),
                 height=int(height),
                 width=int(width),
                 sigmas=sigmas,
@@ -450,7 +450,7 @@ class ImageEditQwen21(object):
             )
         else:
             image = self.pipe(
-                prompt, edit_image=edit_images, seed=seed,
+                prompt, edit_image=edit_images, seed=int(seed),
                 height=iint(height), width=int(width)
             )
         image.save(output)
