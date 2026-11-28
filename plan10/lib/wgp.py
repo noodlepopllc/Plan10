@@ -14,6 +14,77 @@ from plan10.lib.image_analysis import AnalyzeImage, EnhancePrompt, translate_to_
 
 from plan10.lib.image_gen import add_metadata_char
 
+from plan10.lib.util import transcribe
+
+def validate_speech_with_whisper(video_path: str, expected_text: str) -> dict:
+    """
+    Transcribe video with Whisper and validate against expected text.
+    
+    Returns:
+        dict with keys:
+        - complete: bool (whether the full phrase was spoken)
+        - transcribed: str (what Whisper heard)
+        - completion_ratio: float (0.0 to 1.0, how much of the text was spoken)
+    """
+    # Transcribe directly from video (your transcribe function handles mp4)
+    segments = transcribe(video_path, detailed=False)
+    transcribed_text = ' '.join(segments).strip()
+    
+    # Normalize both texts for comparison
+    expected_normalized = normalize_text(expected_text)
+    transcribed_normalized = normalize_text(transcribed_text)
+    
+    # Calculate completion ratio
+    completion_ratio = calculate_completion_ratio(expected_normalized, transcribed_normalized)
+    
+    # Consider complete if 85% or more of the text was spoken
+    is_complete = completion_ratio >= 0.85
+    
+    return {
+        'complete': is_complete,
+        'transcribed': transcribed_text,
+        'completion_ratio': completion_ratio,
+        'expected': expected_text
+    }
+
+
+def normalize_text(text: str) -> str:
+    """Normalize text for comparison: lowercase, remove punctuation, extra spaces."""
+    import re
+    text = text.lower()
+    text = re.sub(r'[^\w\s]', '', text)  # Remove punctuation
+    text = re.sub(r'\s+', ' ', text)  # Normalize spaces
+    return text.strip()
+
+
+def calculate_completion_ratio(expected: str, transcribed: str) -> float:
+    """
+    Calculate how much of the expected text appears in the transcription.
+    Uses word-level comparison for robustness.
+    """
+    if not expected:
+        return 1.0
+    if not transcribed:
+        return 0.0
+    
+    expected_words = expected.split()
+    transcribed_words = transcribed.split()
+    
+    # Count how many expected words appear in transcription (in order)
+    matched = 0
+    trans_idx = 0
+    
+    for exp_word in expected_words:
+        # Look for this word in remaining transcription
+        while trans_idx < len(transcribed_words):
+            if transcribed_words[trans_idx] == exp_word:
+                matched += 1
+                trans_idx += 1
+                break
+            trans_idx += 1
+    
+    return matched / len(expected_words)
+
 WIDTH = int(os.environ.get("WIDTH", "832"))
 HEIGHT = int(os.environ.get("HEIGHT", "480"))
 SEED = int(os.environ.get("SEED", "-1"))
@@ -408,7 +479,8 @@ def GenerateTalkingVideo(
     width=WIDTH,
     height=HEIGHT,
     seed=-1,
-    max_duration=-1):
+    max_duration=-1,
+    max_attempts=5):
     print(f"PROMPT: {prompt}")
     
     if isinstance(prompt, list):
@@ -418,7 +490,7 @@ def GenerateTalkingVideo(
     end_image = None
 
     if not media:
-        GenerateImage(prompt = prompt, output='first_frame.png', width=width, height=height, seed=seed)
+        GenerateImage(prompt=prompt, output='first_frame.png', width=width, height=height, seed=seed)
         media='first_frame.png'
 
     if isinstance(media, list):
@@ -437,20 +509,20 @@ def GenerateTalkingVideo(
     width = int(width)
     height = int(height)
     seed = int(seed)
-    estimated =  int(estimate_duration(text)) + 1
-    print(f"ESTIMATED DURATION: {estimated} s")
-    if max_duration == -1:
-        duration_sec = estimated
-    else:
-        duration_sec = max_duration
+    
+    # Initial duration estimate
+    base_duration = int(estimate_duration(text)) + 1
+    current_duration = base_duration
+    
+    if max_duration != -1:
+        current_duration = min(current_duration, max_duration)
+    
     fps = 24
 
     if seed == -1:
-        seed = random.randint(0,1000000)
+        seed = random.randint(0, 1000000)
 
-    total_frames = (duration_sec * fps) + 1
-
-    print(f"\n🎬 Generating {total_frames/fps:.1f}s video ({total_frames} frames)")
+    print(f"\n🎬 Initial duration estimate: {current_duration}s")
     print(f"   Resolution: {width}x{height}")
 
     current_source = video_to_img(start_image, width, height, True, True)
@@ -463,35 +535,94 @@ def GenerateTalkingVideo(
             desc = add_metadata_char(start_image, '', seed)
 
         eprompt = f'The person can be described as {desc}. The person says "{text}." {prompt}.'
-        return GenerateVideo(eprompt, media, output, duration_sec, width, height, seed)
+        return GenerateVideo(eprompt, media, output, current_duration, width, height, seed)
 
     if not prompt:
         prompt = "The characters stand and act naturally. "
 
     eprompt = prompt 
 
-    print("CURRENT PROMPT: ",eprompt)
+    # Iterative generation with Whisper validation
+    attempt = 0
+    description = ''
+    
+    while attempt < max_attempts:
+        attempt += 1
+        total_frames = (current_duration * fps) + 1
+        
+        print(f"\n{'='*60}")
+        print(f"ATTEMPT {attempt}/{max_attempts}")
+        print(f"Duration: {current_duration}s ({total_frames} frames)")
+        print(f"{'='*60}")
+        print("CURRENT PROMPT: ", eprompt)
 
-    try:
-        s2v(eprompt, current_source_path, end_image, ref_audio, text, output, 
-            duration_sec, width, height, seed)
+        try:
+            # Generate the video
+            s2v(eprompt, current_source_path, end_image, ref_audio, text, output, 
+                current_duration, width, height, seed)
 
-        description = ''
+            # Post-processing and validation
+            if os.environ.get('BATCH', 'False') == 'False':
+                tmp_img = video_to_img(to_absolute(output), width, height)
+                tmp_img.save('tmp.png')
+                description = AnalyzeImage('tmp.png', "Briefly describe this image, no more than 100 words")['analysis']
             
-        # Post-processing
-        if os.environ.get('BATCH', 'False') == 'False':
-            tmp_img = video_to_img(to_absolute(output), width, height)
-            tmp_img.save('tmp.png')
-            description = AnalyzeImage('tmp.png', "Briefly describe this image, no more than 100 words")['analysis']
-        
-        return {
-            "status": "success",
-            "output_path": output,
-            "frames": (duration_sec * fps) + 1,
-            "description": description,
-            "prompt": eprompt
-        }
-        
-    except Exception as e:
-        print(f"❌ Error: {e}")
-        raise
+            # Validate with Whisper - extract audio from generated video
+            print(f"\n🔍 Validating with Whisper...")
+            validation_result = validate_speech_with_whisper(output, text)
+            
+            if validation_result['complete']:
+                print(f"✅ Speech validation PASSED")
+                print(f"   Transcribed: {validation_result['transcribed'][:100]}...")
+                
+                return {
+                    "status": "success",
+                    "output_path": output,
+                    "frames": total_frames,
+                    "description": description,
+                    "prompt": eprompt,
+                    "attempts": attempt,
+                    "final_duration": current_duration,
+                    "validation": validation_result
+                }
+            else:
+                print(f"⚠️  Speech validation FAILED")
+                print(f"   Expected: {text[:100]}...")
+                print(f"   Got: {validation_result['transcribed'][:100]}...")
+                print(f"   Completion: {validation_result['completion_ratio']:.1%}")
+                
+                if attempt >= max_attempts:
+                    print(f"\n❌ Max attempts reached. Using last generation.")
+                    break
+                
+                # Increase duration by 20-30% for next attempt
+                duration_increase = max(2, int(current_duration * 0.25))
+                current_duration += duration_increase
+                
+                if max_duration != -1 and current_duration > max_duration:
+                    print(f"\n⚠️  Duration would exceed max_duration ({max_duration}s). Stopping.")
+                    break
+                
+                print(f"\n🔄 Retrying with increased duration: {current_duration}s")
+                
+        except Exception as e:
+            print(f"❌ Error on attempt {attempt}: {e}")
+            if attempt >= max_attempts:
+                raise
+            # Still retry with increased duration
+            duration_increase = max(2, int(current_duration * 0.25))
+            current_duration += duration_increase
+            print(f"🔄 Retrying with increased duration: {current_duration}s")
+    
+    # Final return after all attempts
+    return {
+        "status": "partial" if attempt > 1 else "success",
+        "output_path": output,
+        "frames": (current_duration * fps) + 1,
+        "description": description,
+        "prompt": eprompt,
+        "attempts": attempt,
+        "final_duration": current_duration
+    }
+
+
