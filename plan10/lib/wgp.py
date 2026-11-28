@@ -47,20 +47,38 @@ def validate_speech_with_whisper(video_path: str, expected_text: str) -> dict:
         'expected': expected_text
     }
 
+from difflib import SequenceMatcher
 
 def normalize_text(text: str) -> str:
     """Normalize text for comparison: lowercase, remove punctuation, extra spaces."""
     import re
     text = text.lower()
-    text = re.sub(r'[^\w\s]', '', text)  # Remove punctuation
-    text = re.sub(r'\s+', ' ', text)  # Normalize spaces
+    # Remove punctuation but keep apostrophes in contractions
+    text = re.sub(r'[^\w\s\']', '', text)
+    text = re.sub(r'\s+', ' ', text)
     return text.strip()
 
+def words_similar(word1: str, word2: str, threshold: float = 0.8) -> bool:
+    """Check if two words are similar enough to be considered the same."""
+    # Exact match
+    if word1 == word2:
+        return True
+    
+    # Handle common variations
+    # "m'lady" vs "milady"
+    w1_clean = word1.replace("'", "").replace("'", "")
+    w2_clean = word2.replace("'", "").replace("'", "")
+    if w1_clean == w2_clean:
+        return True
+    
+    # Fuzzy match using SequenceMatcher
+    ratio = SequenceMatcher(None, word1, word2).ratio()
+    return ratio >= threshold
 
 def calculate_completion_ratio(expected: str, transcribed: str) -> float:
     """
     Calculate how much of the expected text appears in the transcription.
-    Uses word-level comparison for robustness.
+    Uses fuzzy word-level comparison for robustness.
     """
     if not expected:
         return 1.0
@@ -70,18 +88,23 @@ def calculate_completion_ratio(expected: str, transcribed: str) -> float:
     expected_words = expected.split()
     transcribed_words = transcribed.split()
     
-    # Count how many expected words appear in transcription (in order)
+    # Count how many expected words appear in transcription (in order, with fuzzy matching)
     matched = 0
     trans_idx = 0
     
     for exp_word in expected_words:
-        # Look for this word in remaining transcription
+        # Look for this word in remaining transcription (with fuzzy matching)
+        found = False
         while trans_idx < len(transcribed_words):
-            if transcribed_words[trans_idx] == exp_word:
+            if words_similar(exp_word, transcribed_words[trans_idx]):
                 matched += 1
                 trans_idx += 1
+                found = True
                 break
             trans_idx += 1
+        
+        # If we didn't find it, continue searching from where we left off
+        # (don't reset trans_idx, maintain sequential order)
     
     return matched / len(expected_words)
 
