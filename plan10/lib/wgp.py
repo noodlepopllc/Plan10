@@ -539,6 +539,7 @@ def GenerateTalkingVideo(
     
     if max_duration != -1:
         current_duration = min(current_duration, max_duration)
+    current_duration = min(current_duration, 5)
     
     fps = 24
 
