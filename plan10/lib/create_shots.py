@@ -447,17 +447,17 @@ def _extract_field(body: str, name: str) -> str:
 def parse_camera_log_shots(camera_log: str) -> list[dict]:
     """
     Convert camera output into structured shot dicts.
-    Tolerates labels like 'duration_seconds:', trailing 's' for seconds, etc.
+    Handles formats like:
+    - shot 1 | 4
+    - shot 1 | 4.0
+    - shot 1 | 4.0s
+    - shot 1 | duration_seconds: 4
     """
     shots = []
     
-    # 1. Optional text prefix (e.g., "duration_seconds: ")
-    prefix = r'(?:duration_seconds:\s*|duration:\s*|seconds:\s*|time:\s*)?'
-    # 2. Optional text suffix (e.g., "s", "sec", "seconds")
-    suffix = r'\s*s(?:ec|ecs|econds)?' 
-    
+    # More flexible pattern that handles various duration formats
     pattern = re.compile(
-        rf'^\s*shot\s+(\d+)\s*\|\s*{prefix}(\d+(?:\.\d+)?){suffix}?\s*\n(.*?)(?=^\s*shot\s+\d+\s*\|\s*{prefix}(\d+(?:\.\d+)?){suffix}?\s*\n|\Z)',
+        r'^\s*shot\s+(\d+)\s*\|\s*(?:duration_seconds:\s*|duration:\s*|seconds:\s*|time:\s*)?(\d+(?:\.\d+)?)\s*(?:s|sec|seconds)?\s*\n(.*?)(?=^\s*shot\s+\d+\s*\||\Z)',
         re.IGNORECASE | re.MULTILINE | re.DOTALL
     )
     
