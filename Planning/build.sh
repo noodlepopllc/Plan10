@@ -16,10 +16,27 @@ if [[ ! -f "$output/script.txt" || ! -f "$output/world.txt" ]]; then
     script $1 $output --story $output/story.txt
 fi
 
-if [[ ! -f "$output/complete.json" ]]; then
-    python $basepath/builders/scriptwriter.py $1 $output
-fi
 
-python $basepath/renderer/renderer.py $2 $3 > $2/scene.txt
+
+# if [[ ! -f "$output/complete.json" ]]; then
+#    python $basepath/builders/scriptwriter.py $1 $output
+# fi
+
+# python $basepath/renderer/renderer.py $2 $3 > $2/scene.txt
+
+# echo "✅ Pipeline complete: scene $2"
+
+render_identity $GLOBAL_REGISTRY $2/assets.txt
+
+
+LLM_BACKUP=$LLM_BACKEND
+LLM_BACKEND="transformers"
+bot "$2/assets.txt" -F --max-steps 3
+LLM_BACKEND=$LLM_BACKUP
+
+THINKING=$TMP_THINKING
+
+create_metadata --context $2/assets/context.json --registry $GLOBAL_REGISTRY --script $output/script.txt --output $output/final_script.txt --format header
+create_shots $output/final_script.txt $scene_out $2/story/cold_open$3.txt
 
 echo "✅ Pipeline complete: scene $2"
