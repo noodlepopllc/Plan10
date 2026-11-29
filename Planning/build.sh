@@ -21,5 +21,4 @@ fi
 
 python $basepath/renderer/renderer.py $2 $3 > $2/scene.txt
 
-
 echo "✅ Pipeline complete: scene $2"
