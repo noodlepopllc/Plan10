@@ -8,6 +8,9 @@ basepath="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 GLOBAL_REGISTRY="$2/global_registry.json"
 
+scene_out=$2/scene$3
+mkdir -p $scene_out
+
 if [[ ! -f "$output/story.txt" ]]; then
     python $basepath/builders/storywriter.py -S $1 -O $output/story.txt
 fi
