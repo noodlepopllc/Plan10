@@ -436,7 +436,6 @@ def build_beat_character_list(beat_entry: dict) -> list:
     
     return characters
 
-
 def _extract_field(body: str, name: str) -> str:
     m = re.search(
         rf'^\s*{name}\s*:\s*(.*?)(?=^\s*(?:camera|visual|audio|dialog|type|duration)\s*:|\Z)',
@@ -445,37 +444,32 @@ def _extract_field(body: str, name: str) -> str:
     )
     return m.group(1).strip() if m else ""
 
-
 def parse_camera_log_shots(camera_log: str) -> list[dict]:
     """
-    Convert camera output:
-
-    shot 1 | 4
-    camera: ...
-    visual: ...
-    audio: ...
-
-    into structured shot dicts.
+    Convert camera output into structured shot dicts.
+    Tolerates labels like 'duration_seconds:', 'duration:', etc.
     """
     shots = []
-
+    
+    # 1. Make the prefix optional to tolerate smaller models adding text labels
+    prefix = r'(?:duration_seconds:\s*|duration:\s*|seconds:\s*|time:\s*)?'
+    
     pattern = re.compile(
-        r'^\s*shot\s+(\d+)\s*\|\s*(\d+(?:\.\d+)?)\s*\n(.*?)(?=^\s*shot\s+\d+\s*\|\s*\d+(?:\.\d+)?\s*\n|\Z)',
+        rf'^\s*shot\s+(\d+)\s*\|\s*{prefix}(\d+(?:\.\d+)?)\s*\n(.*?)(?=^\s*shot\s+\d+\s*\|\s*{prefix}(\d+(?:\.\d+)?)\s*\n|\Z)',
         re.IGNORECASE | re.MULTILINE | re.DOTALL
     )
-
+    
     for m in pattern.finditer(camera_log or ""):
         num = int(m.group(1))
         duration = max(2, min(5, math.ceil(float(m.group(2)))))
         body = m.group(3)
-
+        
         camera = _extract_field(body, "camera")
         visual = _extract_field(body, "visual")
         audio = _extract_field(body, "audio")
         dialog = _extract_field(body, "dialog")
 
         # Camera log usually puts dialogue in audio:
-        # audio: LIN: "What in the fuck is going on here!!"
         if not dialog or dialog.lower() == "none":
             dm = re.search(r'([^:\n"]+):\s*"([^"]*)"', audio)
             if dm:
@@ -504,7 +498,6 @@ def parse_camera_log_shots(camera_log: str) -> list[dict]:
             "dialog": dialog,
             "audio": ambient,
         })
-
     return shots
 
 
