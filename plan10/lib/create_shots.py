@@ -447,15 +447,17 @@ def _extract_field(body: str, name: str) -> str:
 def parse_camera_log_shots(camera_log: str) -> list[dict]:
     """
     Convert camera output into structured shot dicts.
-    Tolerates labels like 'duration_seconds:', 'duration:', etc.
+    Tolerates labels like 'duration_seconds:', trailing 's' for seconds, etc.
     """
     shots = []
     
-    # 1. Make the prefix optional to tolerate smaller models adding text labels
+    # 1. Optional text prefix (e.g., "duration_seconds: ")
     prefix = r'(?:duration_seconds:\s*|duration:\s*|seconds:\s*|time:\s*)?'
+    # 2. Optional text suffix (e.g., "s", "sec", "seconds")
+    suffix = r'\s*s(?:ec|ecs|econds)?' 
     
     pattern = re.compile(
-        rf'^\s*shot\s+(\d+)\s*\|\s*{prefix}(\d+(?:\.\d+)?)\s*\n(.*?)(?=^\s*shot\s+\d+\s*\|\s*{prefix}(\d+(?:\.\d+)?)\s*\n|\Z)',
+        rf'^\s*shot\s+(\d+)\s*\|\s*{prefix}(\d+(?:\.\d+)?){suffix}?\s*\n(.*?)(?=^\s*shot\s+\d+\s*\|\s*{prefix}(\d+(?:\.\d+)?){suffix}?\s*\n|\Z)',
         re.IGNORECASE | re.MULTILINE | re.DOTALL
     )
     
