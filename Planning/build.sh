@@ -36,6 +36,6 @@ render_identity $GLOBAL_REGISTRY $2/assets.txt
 bot "$2/assets.txt" -F --max-steps 3
 
 create_metadata --context $2/assets/context.json --registry $GLOBAL_REGISTRY --script $output/script.txt --output $output/final_script.txt --format header
-create_shots $output/final_script.txt $scene_out $2/story/cold_open$3.txt
+create_shots $output/final_script.txt $scene_out
 
 echo "✅ Pipeline complete: scene $2"
