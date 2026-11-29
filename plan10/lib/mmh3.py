@@ -398,9 +398,9 @@ f''' After speaking, <Subject 1> {prompt} They continue to move naturally for th
         if vram_limit < 80:
             vram_config = {
                 "onload_dtype": torch.bfloat16,
-                "onload_device": "cuda",
+                "onload_device": "cpu",
                 "preparing_dtype": torch.bfloat16,
-                "preparing_device": "cuda",
+                "preparing_device": "cpu",
                 "computation_dtype": torch.bfloat16,
                 "computation_device": "cuda",
             }
