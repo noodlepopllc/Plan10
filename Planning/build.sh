@@ -1,12 +1,18 @@
 #!/bin/bash
 set -euo pipefail
 
+config -R
+source .env
+
 mkdir -p $2/output
 output="$2/output"
 
 basepath="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 GLOBAL_REGISTRY="$2/global_registry.json"
+
+TMP_THINKING="$THINKING"
+THINKING="False"
 
 #scene_out=$2/scene$3
 scene_out=$2/scene
@@ -34,7 +40,12 @@ fi
 
 render_identity $GLOBAL_REGISTRY $2/assets.txt
 
+LLM_BACKUP=$LLM_BACKEND
+LLM_BACKEND="transformers"
 bot "$2/assets.txt" -F --max-steps 3
+LLM_BACKEND=$LLM_BACKUP
+
+THINKING=$TMP_THINKING
 
 create_metadata --context $2/assets/context.json --registry $GLOBAL_REGISTRY --script $output/script.txt --output $output/final_script.txt --format header
 create_shots $output/final_script.txt $scene_out
