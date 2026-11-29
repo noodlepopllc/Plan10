@@ -12,7 +12,8 @@ fi
 
 
 if [[ ! -f "$output/script.txt" || ! -f "$output/world.txt" ]]; then
-    python $basepath/builders/script.py $1 $output
+    # python $basepath/builders/script.py $1 $output
+    script $1 $output --story $output/story.txt
 fi
 
 if [[ ! -f "$output/complete.json" ]]; then
