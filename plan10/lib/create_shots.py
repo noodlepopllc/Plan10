@@ -17,12 +17,8 @@ def llm(prompt, cooloff=30, processor=None, model=None, temperature=0.4):
     return response.strip()
 
 def director_has_shots(text: str) -> bool:
-    """
-    Check if the director output contains valid shot definitions.
-    Fixed regex to tolerate lines that don't start with a leading whitespace.
-    """
     return bool(re.search(
-        r'^\s*shot\s+(?:\d+\b|:|\|)',
+        r'^\s*shot\s*(?:\d+\b|:|\|)',
         text or '',
         re.IGNORECASE | re.MULTILINE
     ))
@@ -245,6 +241,8 @@ Reserve slow pan or tilt for the first shot only.
 CRITICAL CAMERA RULE: Each shot must contain EXACTLY ONE simple camera movement (e.g., ONLY a slow push-in, OR ONLY a slow pan, OR completely static). 
 NEVER chain multiple movements in a single shot (e.g., "tilts up then pushes in" is strictly forbidden).
 
+CRITICAL: You must strictly adhere to the 2-5 second duration limit per shot. Never exceed 5 seconds. If an action takes longer, you MUST break it into multiple sequential shots.
+
 ------------------------------------------------------------
 DIALOG
 ------------------------------------------------------------
@@ -438,13 +436,6 @@ def build_beat_character_list(beat_entry: dict) -> list:
     
     return characters
 
-def director_has_shots(text: str) -> bool:
-    return bool(re.search(
-        r'^\s*shot\s*(?:\d+\b|:|\|)',
-        text or '',
-        re.IGNORECASE | re.MULTILINE
-    ))
-
 
 def _extract_field(body: str, name: str) -> str:
     m = re.search(
@@ -588,7 +579,7 @@ def camera_log_to_director_plan(camera_log: str, base_summary: str) -> str:
 
     return "\n".join(out).strip()
 
-def direct(beat_entry: dict, notes='', scene_base=''):
+def direct(beat_entry: dict, notes='', scene_base='', bypass_director=False):
     if notes: 
         notes = summarize_continuity_from_director_shots(notes)
 
@@ -618,40 +609,53 @@ def direct(beat_entry: dict, notes='', scene_base=''):
             print(f"Camera Done: \n{camera_log}")
             dlog.write(f'\n{"-"*100} \nCamera Log\n {camera_log}\n')
 
-            director_shots = llm(
-                director_prompt.format(
-                    camera_log=camera_log,
-                    scene_description=scene_description,
-                    character_list=beat_characters,
-                    background_label=beat_entry["background"],
-                    context_notes=notes
-                ), processor=p_ctx, model=m_ctx, temperature=0.1
-            )
-
-            print(f"Director Done: \n{director_shots}")
-            dlog.write(f'\n{"-"*100} \nDirector Log\n {director_shots}\n')
-
-            # Critical guard: never pass empty director output to shot planner.
-            if not director_has_shots(director_shots):
-                print("⚠️ Director returned empty/no-shot output.")
-                print("⚠️ Falling back to deterministic camera-log conversion.")
-
-                dlog.write(
-                    f'\n{"!"*100}\n'
-                    f'DIRECTOR FAILED: empty or no-shot output.\n'
-                    f'Falling back to deterministic camera-log conversion.\n'
-                )
-
+            # 2. BYPASS DIRECTOR LOGIC
+            if bypass_director:
+                print("⚠️ Bypassing LLM Director. Using deterministic fallback.")
+                dlog.write(f'\n{"!"*100}\nBYPASS DIRECTOR ENABLED\n')
                 director_shots = camera_log_to_director_plan(
                     camera_log,
                     beat_entry.get("summary", "")
                 )
-
                 print(f"Deterministic Director Fallback: \n{director_shots}")
-                dlog.write(f'\n{"-"*100} \nDeterministic Director Fallback\n{director_shots}\n')
-
+                dlog.write(f'\n{"-"*100}\nDeterministic Director Fallback\n{director_shots}\n')
                 if not director_has_shots(director_shots):
-                    raise RuntimeError("Director failed and camera fallback could not produce shots.")
+                    raise RuntimeError("Camera fallback could not produce shots.")
+            else:
+                director_shots = llm(
+                    director_prompt.format(
+                        camera_log=camera_log,
+                        scene_description=scene_description,
+                        character_list=beat_characters,
+                        background_label=beat_entry["background"],
+                        context_notes=notes
+                    ), processor=p_ctx, model=m_ctx, temperature=0.1
+                )
+
+                print(f"Director Done: \n{director_shots}")
+                dlog.write(f'\n{"-"*100} \nDirector Log\n {director_shots}\n')
+
+                # Critical guard: never pass empty director output to shot planner.
+                if not director_has_shots(director_shots):
+                    print("⚠️ Director returned empty/no-shot output.")
+                    print("⚠️ Falling back to deterministic camera-log conversion.")
+
+                    dlog.write(
+                        f'\n{"!"*100}\n'
+                        f'DIRECTOR FAILED: empty or no-shot output.\n'
+                        f'Falling back to deterministic camera-log conversion.\n'
+                    )
+
+                    director_shots = camera_log_to_director_plan(
+                        camera_log,
+                        beat_entry.get("summary", "")
+                    )
+
+                    print(f"Deterministic Director Fallback: \n{director_shots}")
+                    dlog.write(f'\n{"-"*100} \nDeterministic Director Fallback\n{director_shots}\n')
+
+                    if not director_has_shots(director_shots):
+                        raise RuntimeError("Director failed and camera fallback could not produce shots.")
 
             final_shotlist = llm(
                 shot_planner_prompt.format(
@@ -955,13 +959,23 @@ def group_pop_front(shots_text: str, max_total=15):
 
 def main():
     from plan10.lib.create_metadata import parse_script_txt
+    import argparse
+
+    # 1. Setup argparse (backwards compatible with your current positional args)
+    parser = argparse.ArgumentParser(description="Generate shot lists from script.")
+    parser.add_argument("script_path", type=Path, help="Path to the script file")
+    parser.add_argument("scene_base", type=Path, help="Base directory for scene outputs")
+    parser.add_argument("cold_open_path", type=Path, nargs='?', default=None, help="Optional cold open notes file")
+    parser.add_argument("--bypass-director", action="store_true", help="Skip LLM Director and use deterministic fallback")
     
-    script_path = Path(sys.argv[1])
-    scene_base = Path(sys.argv[2])
-    cold_open_path = ''
-    if len(sys.argv) > 3:
-        cold_open_path = sys.argv[3]
+    args = parser.parse_args()
     
+    script_path = args.script_path
+    scene_base = args.scene_base
+    cold_open_path = args.cold_open_path
+    bypass_director = args.bypass_director
+    
+
     # 1. Parse the self-contained script (no registry/context needed!)
     beats, header_chars, header_zones = parse_script_txt(script_path)
     with open(Path(scene_base) / 'beats.json', 'w', encoding='utf-8') as oj:
@@ -998,7 +1012,7 @@ def main():
         beat['background'] = bg_path
         
         # Generate shots and get characters in this specific beat
-        shots, director_shots_text = direct(beat, notes, scene_base)
+        shots, director_shots_text = direct(beat, notes, scene_base, bypass_director=bypass_director)
         notes = director_shots_text  # Pass director output to next beat for continuity
         characters_in_scene = build_beat_character_list(beat)
         
