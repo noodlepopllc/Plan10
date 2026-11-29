@@ -8,7 +8,8 @@ basepath="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 GLOBAL_REGISTRY="$2/global_registry.json"
 
-scene_out=$2/scene$3
+#scene_out=$2/scene$3
+scene_out=$2/scene
 mkdir -p $scene_out
 
 if [[ ! -f "$output/story.txt" ]]; then
