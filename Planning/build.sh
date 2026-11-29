@@ -6,6 +6,8 @@ output="$2/output"
 
 basepath="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
+GLOBAL_REGISTRY="$2/global_registry.json"
+
 if [[ ! -f "$output/story.txt" ]]; then
     python $basepath/builders/storywriter.py -S $1 -O $output/story.txt
 fi
@@ -13,7 +15,7 @@ fi
 
 if [[ ! -f "$output/script.txt" || ! -f "$output/world.txt" ]]; then
     # python $basepath/builders/script.py $1 $output
-    script $1 $output --story $output/story.txt
+    script $1 $output --story $output/story.txt --registry $GLOBAL_REGISTRY
 fi
 
 
