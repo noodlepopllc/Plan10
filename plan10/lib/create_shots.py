@@ -158,6 +158,30 @@ INPUTS:
 Your job: produce a moment-by-moment camera log describing what the camera sees and hears.
 This is the raw temporal plan for the director, not a final shot list.
 
+CRITICAL:
+Describe the current observable state of the shot.
+
+Do not describe transitions into that state.
+
+Avoid:
+- begins to
+- starts to
+- now
+- already
+- finishes
+- completes
+- turns to begin
+- moves to start
+
+Prefer:
+- stands
+- walks
+- faces
+- holds
+- remains seated
+- remains standing
+- continues walking
+
 ------------------------------------------------------------
 CREATIVE CINEMATOGRAPHY
 ------------------------------------------------------------
