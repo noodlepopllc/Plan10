@@ -599,7 +599,7 @@ def GenerateTalkingVideo(
                 print(f"\n🔍 Validating with Whisper...")
                 validation_result = validate_speech_with_whisper(output, text)
             else:
-                validation_result = {'complete':True}
+                validation_result = {'complete':True, 'transcribed':''}
             
             if validation_result['complete']:
                 print(f"✅ Speech validation PASSED")
