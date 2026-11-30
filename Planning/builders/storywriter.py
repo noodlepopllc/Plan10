@@ -200,7 +200,7 @@ Dialog should emerge naturally from the friction between characters.
 Do not force it. Some beats may be entirely silent, relying purely on physical reaction and escalating tension. 
 
 When dialog does occur, it must be punchy, conversational, and reactive:
-- Keep each dialog turn to 1-2 sentences MAX (under 15 words).
+- Keep each dialog turn to 1-2 sentences MAX (under 20 words).
 - Break up dialog with physical action beats and reactions.
 - Characters should interrupt, trail off, or respond directly to each other, not deliver speeches.
 
