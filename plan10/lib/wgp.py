@@ -592,11 +592,14 @@ def GenerateTalkingVideo(
                 tmp_img.save('tmp.png')
                 description = AnalyzeImage('tmp.png', "Briefly describe this image, no more than 100 words")['analysis']
 
-            validation_result = {'complete':True}
+            
             
             # Validate with Whisper - extract audio from generated video
-            #print(f"\n🔍 Validating with Whisper...")
-            #validation_result = validate_speech_with_whisper(output, text)
+            if os.environ.get('WHISPER_VALIDATE','False') == 'True':
+                print(f"\n🔍 Validating with Whisper...")
+                validation_result = validate_speech_with_whisper(output, text)
+            else:
+                validation_result = {'complete':True}
             
             if validation_result['complete']:
                 print(f"✅ Speech validation PASSED")
