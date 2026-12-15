@@ -563,7 +563,7 @@ def GenerateTalkingVideo(
         return GenerateVideo(eprompt, media, output, current_duration, width, height, seed)
 
     if not prompt:
-        prompt = "The characters stand and act naturally. "
+        prompt = "The characters act naturally. "
 
     eprompt = prompt 
 
