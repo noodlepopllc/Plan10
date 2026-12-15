@@ -311,7 +311,7 @@ def GenerateVideo(prompt='', media='', output='output.mp4',
             end_image.save(last)
 
         if not prompt:
-            prompt = "The characters stand and act naturally. "
+            prompt = "The characters act naturally. "
 
         if enhance and media:
             eprompt = EnhancePrompt('tmp.png', prompt, enhance_path)
