@@ -6,6 +6,7 @@ import requests
 from PIL import Image
 import json
 from time import sleep
+import time
 from functools import partial
 from pathlib import Path
 
@@ -476,13 +477,37 @@ However, CHARACTER IDENTITY (facial features, clothing details, body proportions
         
         return "\n".join(sections)
 
-def send(prompt, images, audio, output='output.mp4', width=768, height=448, duration=5.0, steps=4, start_image=True, upscale=os.environ.get('UPSCALE', 'False') != 'False', debug=False):
+def _worker_gone(pid) -> bool:
+    """FIX 10: True when the engine's per-job worker process has exited or is an unreaped zombie.
+    /status/{job} reports that pid in its third field, so a dead worker is one read away from being named -
+    instead of waiting for a completion event that can never arrive because the process that would send it
+    is a corpse its parent never reaped."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    try:
+        with open("/proc/%d/stat" % pid, "r", encoding="utf-8") as fh:
+            data = fh.read()
+    except FileNotFoundError:
+        return True
+    except Exception:
+        return False
+    # stat is "pid (comm) state ..."; comm may contain spaces and parentheses, so split after the LAST paren.
+    try:
+        state = data[data.rindex(")") + 1:].split()[0]
+    except (ValueError, IndexError):
+        return False
+    return state in ("Z", "X", "x")
+
+
+def send(prompt, images, audio, output='output.mp4', width=768, height=448, duration=5.0, steps=4, start_image=True, upscale=os.environ.get('UPSCALE', 'False') != 'False', debug=False, timeout=1800, strict=False, seed=SEED):
     model = "minimax_h3_ref2va_pruned"
     args = requests.get(f"http://127.0.0.1:8080/defaults/{model}").json()
 
     args['output_filename'] = Path(output).name
     args['prompt'] = prompt
-    args["seed"] = SEED
+    args["seed"] = seed
     if steps <= 8:
         args["activated_loras"] = ["minimax_h3_larryvrh_v4_step600_ema.safetensors"]
         args["loras_multipliers"] = "1.0|"
@@ -534,9 +559,32 @@ def send(prompt, images, audio, output='output.mp4', width=768, height=448, dura
     job_id = requests.post("http://127.0.0.1:8080/run", json=args).json()
     print(f"Job ID: {job_id}")
 
-    last = ''
+    # FIX 5: the old loop was `while status in ("pending","running")` with no deadline, and its result
+    # was only ever printed. Two bugs in one shape. (1) If the engine died or hung, the status string
+    # never left "running", so this blocked forever - holding the caller, which for the MCP server is
+    # the single GPU worker, which is why one wedged job made every later submit queue permanently.
+    # (2) The terminal state went to stdout and nothing else, so a job that failed in two seconds was
+    # indistinguishable from one still rendering. Now: bounded, and the outcome is RETURNED.
     dedupe_updates = set([])
-    while status := requests.get(f"http://127.0.0.1:8080/status/{job_id}").json()[-1] in ("pending", "running"):
+    t_start = time.time()
+    for _ in range(max(1, int(timeout / 5))):
+        status = requests.get(f"http://127.0.0.1:8080/status/{job_id}").json()
+        if status[-1] not in ("pending", "running"):
+            break
+        # FIX 10: watch the worker, not the clock. A crashed-and-zombied worker leaves the job record stuck
+        # at "running" forever, and this loop - running on the server's single GPU worker thread - would then
+        # burn the entire timeout before anyone noticed, which is how a long batch loses thirty minutes to
+        # one corpse and every clip behind it sits at queued=37, running=0.
+        wpid = status[2] if isinstance(status, (list, tuple)) and len(status) > 2 else None
+        if _worker_gone(wpid):
+            out = Path(output)
+            fresh = out.exists() and out.stat().st_mtime >= t_start - 5
+            if fresh:
+                print(f"[warn] engine job {job_id}: worker pid {wpid} exited after writing {out.name}; "
+                      f"accepting the file")
+                return {"job_id": job_id, "status": ["done", "worker exited after writing the output"]}
+            raise RuntimeError(f"engine job {job_id} died with no output at {out} "
+                               f"(worker pid {wpid} is gone or a zombie)")
         sleep(5)
         update = requests.get(f"http://127.0.0.1:8080/updates/{job_id}").json()
         if update:
@@ -544,7 +592,14 @@ def send(prompt, images, audio, output='output.mp4', width=768, height=448, dura
             if update not in dedupe_updates:
                 dedupe_updates.add(update)
                 print(update)
-    print(requests.get(f"http://127.0.0.1:8080/status/{job_id}").json()[-2:])
+    else:
+        raise TimeoutError(f"engine job {job_id} never left pending/running within {timeout}s")
+    final = requests.get(f"http://127.0.0.1:8080/status/{job_id}").json()[-2:]
+    print(final)
+    if strict and str(final[-1]).lower() not in ("done", "complete", "completed", "success"):
+        detail = " | ".join(str(x)[:400] for x in final[:-1]) or "no detail reported"
+        raise RuntimeError(f"engine job {job_id} ended {str(final[-1])!r}: {detail}")
+    return {"job_id": job_id, "status": final}
 
 def get_builder(script, output_dir):
     if ANIME:

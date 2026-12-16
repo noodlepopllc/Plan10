@@ -25,6 +25,7 @@ dependencies = [
     "triton; platform_system != 'Windows'",
     "triton-windows; platform_system == 'Windows'",
     "omnivoice>=0.2.1",
+    "mcp>=2.3.0",
 ]
 
 [tool.uv]
