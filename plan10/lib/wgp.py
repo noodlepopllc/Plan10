@@ -311,7 +311,7 @@ def GenerateVideo(prompt='', media='', output='output.mp4',
             end_image.save(last)
 
         if not prompt:
-            prompt = "The characters stand and act naturally. "
+            prompt = "The characters act naturally. "
 
         if enhance and media:
             eprompt = EnhancePrompt('tmp.png', prompt, enhance_path)
@@ -452,7 +452,7 @@ f''' After speaking, <Subject 1> {prompt} They continue to move naturally for th
     args["audio_prompt_type"] = "A"
     args["video_prompt_type"] = "I"
     args["multi_prompts_gen_type"] = "FG"
-    args["num_inference_steps"] = 8
+    args["num_inference_steps"] = 8 #if text else 4
     args["guidance_scale"] = 1
     args["guidance2_scale"] = 5
     args["guidance3_scale"] = 5
@@ -563,7 +563,7 @@ def GenerateTalkingVideo(
         return GenerateVideo(eprompt, media, output, current_duration, width, height, seed)
 
     if not prompt:
-        prompt = "The characters stand and act naturally. "
+        prompt = "The characters act naturally. "
 
     eprompt = prompt 
 
